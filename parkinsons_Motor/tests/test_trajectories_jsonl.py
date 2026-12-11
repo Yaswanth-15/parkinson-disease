@@ -5,7 +5,7 @@ import pytest
 from parkinsons_Motor.evaluation.evaluate import evaluate
 from parkinsons_Motor.policies import make_policy, run_episode
 from parkinsons_Motor.tasks.registry import TASK_REGISTRY
-from parkinsons_Motor.training.trajectory import DBSTrajectoryDataset
+from parkinsons_Motor.training.trajectory import DBSTrajectory, DBSTrajectoryDataset
 
 
 @pytest.fixture(scope="module")
@@ -75,3 +75,51 @@ def test_evaluator_writes_one_line_per_episode(tmp_path):
     scores = {(t.policy, t.seed): t.grader_score for t in loaded}
     for e in report["episodes"]:
         assert scores[(e["policy"], e["seed"])] == pytest.approx(e["score"])
+
+
+
+def test_save_dir_rejects_duplicate_episode_ids_before_writing(tmp_path):
+    destination = tmp_path / "existing"
+    destination.mkdir()
+    sentinel = destination / "keep.txt"
+    sentinel.write_text("do not overwrite", encoding="utf-8")
+    dataset = DBSTrajectoryDataset(
+        [
+            DBSTrajectory(episode_id="same", task_id="easy"),
+            DBSTrajectory(episode_id="same", task_id="hard"),
+        ]
+    )
+
+    with pytest.raises(ValueError, match=r"Duplicate episode_id 'same'"):
+        dataset.save_dir(destination)
+
+    assert sentinel.read_text(encoding="utf-8") == "do not overwrite"
+    assert sorted(path.name for path in destination.iterdir()) == ["keep.txt"]
+
+
+def test_save_dir_writes_trajectories_with_unique_episode_ids(tmp_path):
+    destination = tmp_path / "unique"
+    dataset = DBSTrajectoryDataset(
+        [
+            DBSTrajectory(episode_id="episode-a", task_id="easy"),
+            DBSTrajectory(episode_id="episode-b", task_id="hard"),
+        ]
+    )
+
+    dataset.save_dir(destination)
+
+    assert sorted(path.name for path in destination.iterdir()) == [
+        "episode-a.json",
+        "episode-b.json",
+    ]
+    assert DBSTrajectory.load(destination / "episode-a.json").task_id == "easy"
+    assert DBSTrajectory.load(destination / "episode-b.json").task_id == "hard"
+
+
+def test_save_dir_accepts_an_empty_dataset(tmp_path):
+    destination = tmp_path / "empty"
+
+    DBSTrajectoryDataset().save_dir(destination)
+
+    assert destination.is_dir()
+    assert list(destination.iterdir()) == []
