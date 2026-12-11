@@ -227,6 +227,16 @@ class DBSTrajectoryDataset:
         return DBSTrajectoryDataset([t for t in self.trajectories if t.policy == policy])
 
     def save_dir(self, directory: str | Path) -> None:
+        # Validate the complete batch before touching the destination. Episode IDs
+        # become filenames, so duplicates would otherwise overwrite earlier data.
+        seen_episode_ids: set[str] = set()
+        for trajectory in self.trajectories:
+            if trajectory.episode_id in seen_episode_ids:
+                raise ValueError(
+                    f"Duplicate episode_id {trajectory.episode_id!r} in trajectory dataset"
+                )
+            seen_episode_ids.add(trajectory.episode_id)
+
         d = Path(directory)
         d.mkdir(parents=True, exist_ok=True)
         for t in self.trajectories:
